@@ -1,7 +1,7 @@
 # TODO — 未完了の作業
 
 ## ユーザーの判断・対応が必要
-- [ ] クラウド運用先の決定（推奨: 小型VM。Oracle Cloud Always Free=0円だがカード登録要 / 国内VPS 月700〜1,500円）→ docs/cloud_options.md
+- [ ] クラウド運用先の決定（推奨: VM。メモリ6〜8GB以上必要。Oracle Cloud Always Free=0円だがカード登録要 / 有料VPSは8GB級で月数千円程度）→ docs/cloud_options.md
 - [ ] Discord実通知の開始可否（Webhook URL を VM の keiba.env に設定し NOTIFY_ENABLED=1）
 - [ ] 旧試作 `monitor.py` の GitHub Actions（main で5分毎に state.json をコミット中）を停止するか
 - [ ] データ保管方針: 生データ・DB・モデルは非公開保管（VMディスク）。バックアップ先（例: 非公開ストレージ）を決める

@@ -20,10 +20,17 @@ SEX_CODE = {'牡': 0, '牝': 1, 'セン': 2, 'セ': 2}
 
 
 # ---------------------------------------------------------------- loading
+ENTRY_COLS = ['race_id', 'venue', 'date', 'race_no', 'horse_no', 'frame', 'horse_name', 'sex', 'age', 'birthdate',
+              'jockey', 'jockey_aff', 'apprentice', 'weight_carried', 'trainer', 'trainer_aff', 'body_weight',
+              'body_weight_diff'] + [f'{a}_{b}' for a in ('rec_all', 'rec_venue', 'rec_venue_dist', 'rec_jockey')
+                                     for b in 'wsto'] + [
+              'best_time', 'finish_raw', 'finish', 'time_sec', 'margin', 'last3f', 'popularity',
+              'horse_key', 'jockey_key', 'trainer_key']
 def load_base(con: sqlite3.Connection, venues=None, date_from='20140101') -> pd.DataFrame:
     """ばんえい以外の全出走データを races と結合して読み込む。"""
-    q = """
-    SELECT e.*, r.post_time, r.race_type, r.race_name, r.surface, r.direction, r.distance,
+    cols = ', '.join('e.' + c for c in ENTRY_COLS)
+    q = f"""
+    SELECT {cols}, r.post_time, r.race_type, r.race_name, r.surface, r.direction, r.distance,
            r.weather, r.going, r.field_size, r.prize1, r.class_code, r.class_rank,
            r.corner_orders, r.last3f AS race_last3f
     FROM entries e JOIN races r USING (race_id)

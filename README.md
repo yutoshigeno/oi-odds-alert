@@ -1,52 +1,46 @@
-# 大井競馬・直前オッズ通知（無料枠・試作）
+# 大井競馬 単勝予想AI（oi-odds-alert）
 
-## できること
+NAR公式データを用いて大井競馬の各馬の勝率を機械学習で推定し、単勝オッズとの比較で期待値を計算、
+条件を満たすレースだけを**仮想購入**として記録・通知するシステムです。実際の馬券購入は行いません。
 
-- NAR公式の当日CSV/ZIP（race, odds）を読み込む
-- 大井競馬の当日の開催レースを自動抽出する
-- 発走10〜20分前は「事前予想」、1〜10分前は「直前予想」を紙上で再計算する
-- オッズに応じて買い目候補を更新し、Discordに最大2点の単勝候補と各100円の**紙上買い目**を通知する
-- オッズが古い場合、出走馬データが不足する場合は安全側に停止・見送り
-- GitHub Actionsで5分ごとに起動（Macを起動しっぱなしにしなくてOK）
+> **現状（2026-11-28）**: システムは動作しますが、検証では**回収率100%を超える根拠は得られていません**
+>（最終テスト期間の回収率72.5%、確定オッズ使用の楽観的条件）。詳細は EXPERIMENTS.md。
 
-**注意：** 初期予想は未学習の試作指数です。馬の強さの推定精度も回収率も検証していません。オッズ×指数は期待回収率ではありません。勝てる仕組みではなく、自動監視・通知の基盤です。投票機能はありません。GitHub定時実行は遅延・スキップの可能性があり、発走3分前の通知を保証しません。
+## 仕組み（概要）
+1. **データ**: 地方競馬情報サイトの公式「データダウンロード機能」（プログラム取得が認められた唯一の経路）から
+   2014年以降の全地方競馬のレース・出走・払戻、2026/03以降の確定オッズを取得しSQLiteに保存。
+2. **特徴量**: スピード指数（基準タイム・当日馬場差補正）、Eloレーティング（対戦相手の強さ）、近走推移、
+   クラス・距離・競馬場の変化、騎手/調教師成績、騎手×馬、展開（先行馬の数）、休養、移籍推定、レース内での相対値など約100項目（実験v1=92, 現行v1定義=95, v2=101）。
+   すべて「そのレース日より前の情報」だけで作る（自動テストで確認）。
+3. **モデル**: LightGBM・LambdaRank・XGBoost・CatBoostのアンサンブル。レース内で勝率合計が100%になるよう正規化し、温度スケーリングで校正。
+4. **出力**: 各馬の1着確率・予測順位・評価指数(0〜100)・不確実性（モデル間のばらつき）。
+5. **判定**: 発走2〜7分前に最新オッズ（生成時刻が6分以内・全頭揃っている場合のみ）で 期待払戻倍率=勝率×オッズ を計算し、条件を満たせば仮想購入。
+6. **通知**: Discord（既定はドライラン。`NOTIFY_ENABLED=1` かつ Webhook 設定時のみ送信）。レース後に結果と累計回収率。
 
-## データ元（公式）
-
-- [NAR当日のレースデータ](https://www.keiba.go.jp/KeibaWeb/DataDownload/RaceDataDownload?type=daily)
-- [NAR当日のオッズデータ](https://www.keiba.go.jp/KeibaWeb/DataDownload/OddsDataDownload?type=daily)
-- [公式CSV説明書](https://www.keiba.go.jp/pdf/manual/data_pdf_manual.pdf)
-
-公式は **約2分に1回程度** の当日ZIP取得を推奨。本テンプレートは原則5分間隔。サイト利用規約も確認してください。2つのURLはZIPを返すことを外部確認していますが、実行環境からの取得・ZIP解析のライブ動作は未検証です。
-
-## GitHub Actions セットアップ
-
-1. Discordサーバーの任意のチャンネル → **チャンネルを編集** → **連携サービス（Integrations）** → **ウェブフック** → 新規作成 → URLをコピー。Webhook URLは他人に教えない。
-2. GitHubで新規リポジトリ `oi-odds-alert` を作る。**追加料金ゼロを優先するならPublic**（コードと紙上予想履歴は公開されます）。**予想履歴を非公開にしたいならPrivate**（無料枠・請求上限の管理が必要）。ZIPの中身をルートにアップロード（`.github/workflows/monitor.yml` の階層を維持）。
-3. GitHubのリポジトリ **Settings → Secrets and variables → Actions → New repository secret** で `DISCORD_WEBHOOK_URL` を作成し、値にコピーしたWebhook URLを保存する。
-4. 最初に **Actions → Test Discord notification → Run workflow** でDiscord接続だけを確認する。Discordに「✅ 大井競馬・自動予想通知：Discord接続テスト成功」が届けば成功。
-5. 次に **Actions → Oi racing paper-pick monitor → Run workflow** でレース監視を手動実行する。大井開催がない時間帯や対象となる発走前の時間帯でなければ、通知なしは正常。
-6. Actionsの定時起動が有効なら、大井開催日を自動で判定する（スケジュールは遅延・スキップの可能性あり）。
-
-**料金注意：** GitHubの標準GitHub-hosted runnerはPublicリポジトリで無料です（公開されるのはコードと紙上予想履歴。Discord WebhookはSecretとして保持）。PrivateではGitHub Freeの月2,000分枠を超える可能性が高く、超過時の請求・停止は請求設定によります。必ずBillingのActions予算を確認してください。定期実行は全日12:00〜21:59 JSTに試行するため大井開催がない日にも実行します。
-
-## デモテスト（通知は送らない）
-
-Python 3.9以上（zoneinfo対応）が必要。付属テストファイルのZIPを読み、動作を確認できます。
-
+## 使い方
 ```bash
-LOCAL_RACE_ZIP=tests/sample_race.zip LOCAL_ODDS_ZIP=tests/sample_odds.zip python monitor.py --demo
-python -m unittest discover -s tests -v
+pip install -r requirements.txt
+python scripts/fetch_monthly_bootstrap.py data/raw/monthly 201401 202611 race,odds   # 初回のみ(約45分, 15秒間隔)
+python scripts/run_experiment.py --rebuild-db --rebuild-features --feature-set v2 --tag v2   # 学習・検証
+cp data/models/model_v2.pkl data/models/current.pkl
+python scripts/replay_day.py 20261029        # 過去日の再生（動作確認）
+python -m keiba.runner                       # 開催日の常駐実行
+python scripts/daily_update.py               # 毎日: 月次ファイル更新・精算
+python scripts/retrain.py --promote          # 再学習・新旧比較（良い時だけ採用）
+python scripts/walk_forward.py               # 年別ウォークフォワード検証
+python -m unittest discover -s tests         # テスト（リークテスト含む）
 ```
+クラウド運用: `deploy/`（VM + systemd timer）と docs/cloud_options.md を参照。
 
-Windows PowerShellでは環境変数設定方法が違います。`--demo` であってもZIPを自動生成しないため、付属ファイルをそのまま使ってください。
+## 重要な注意
+- 取得データは規約上**無断転載禁止**のため `data/` はGitに含めません（このリポジトリはPublic）。
+- 公式FAQに従い、当日ファイルは125秒以上、月次ファイルは1ファイル1日1回までの間隔で取得します。
+- 確定オッズでのバックテストは実際より有利です。購入可能時点のオッズでの成績は運用開始後に蓄積します。
 
-## 現状の制約・次の改良
+## ドキュメント
+CLAUDE.md（開発ルール） / ROADMAP.md / PROGRESS.md / EXPERIMENTS.md / TODO.md /
+docs/data_sources.md（取得可否） / docs/cloud_options.md / docs/research_survey.md（先行研究）
 
-- 使用する過去成績は公式出馬表内の要約のみ。上がり、脚質、展開、当日馬場傾向等を学習していない
-- 予想ロジックは**暫定試作**。必ず競走結果で的中率・回収率・改善の有無を検証してから実運用を判断する
-- 単勝のみ対応。馬連・ワイド・3連複等は未実装
-- 公式のタイムスタンプ付きZIPが得られない場合、本番は通知を停止
-- CSV形式の更新、配信停止、GitHub Actionsの遅延で通知不能の場合がある
-- `state.json` はGitHubのリポジトリ内で保存。Private推奨
-- **勝馬投票券の自動購入はしません**
+## 旧試作（monitor.py）
+`monitor.py` と `.github/workflows/monitor.yml` は以前の試作（未学習の指数, GitHub Actions 5分間隔）です。
+main ブランチで稼働中のため残していますが、新システムへ移行後に停止を推奨します。

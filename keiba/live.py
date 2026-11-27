@@ -127,9 +127,15 @@ def latest_odds(con, race_id: str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------- prediction
-def prepare_day(con, date: str) -> pd.DataFrame:
-    """当日の大井レースの特徴量を作る（全履歴を使うので数分かかる。1日数回で十分）。"""
-    df = features.build_feature_table(con, target_venues=[config.TARGET_VENUE], only_dates=[date])
+LIVE_HISTORY_YEARS = 5
+
+
+def prepare_day(con, date: str, history_years=LIVE_HISTORY_YEARS) -> pd.DataFrame:
+    """当日の大井レースの特徴量を作る。メモリ節約のため直近 history_years 年の履歴のみ使用
+    （全履歴版との予測差は EXPERIMENTS.md に記録）。"""
+    start = f'{int(date[:4]) - history_years}{date[4:]}'
+    df = features.build_feature_table(con, target_venues=[config.TARGET_VENUE], only_dates=[date], date_from=start)
+    STATE.mkdir(parents=True, exist_ok=True)
     path = STATE / f'features_{date}.parquet'
     df.to_parquet(path)
     return df
@@ -239,12 +245,14 @@ def format_message(res: dict, bundle: dict, phase: str) -> str:
         rs, rk = reasons_and_risks(b, r)
         pub = pd.to_datetime(b['published_at']).strftime('%H:%M:%S')
         lines += [f"◎ {int(b['horse_no'])}番 {b['horse_name']}",
-                  f"  AI推定勝率 {b['p_used']*100:.1f}% / AI評価指数 {b['idx']:.0f} / 予測順位 {int(b['pred_rank'])}位",
+                  f"  AI推定勝率 {b['p']*100:.1f}%" + (f"（市場補正後 {b['p_used']*100:.1f}%）" if abs(b['p_used'] - b['p']) > 0.0005 else '')
+                  + f" / AI評価指数 {b['idx']:.0f} / 予測順位 {int(b['pred_rank'])}位",
                   f"  単勝 {b['odds']:.1f}倍 (オッズ生成 {pub}) / 期待払戻倍率 {b['ev']:.2f}",
                   f"  推奨理由: {'、'.join(rs)}", f"  不安要素: {'、'.join(rk)}"]
     top = r.sort_values('p', ascending=False).head(3)
     lines.append('AI上位: ' + ' / '.join(f"{int(x.horse_no)}番 {x.p*100:.0f}%({x.odds:.1f}倍)" for x in top.itertuples()))
-    lines.append(f"モデル {bundle['tag']}｜※確率は推定値で、利益を保証しません。")
+    lines.append(f"モデル {bundle['tag']}｜{bundle.get('status_note', '購入条件は検証段階')}")
+    lines.append('※確率は推定値で、利益を保証しません。実際の購入は行っていません。')
     return '\n'.join(lines)
 
 

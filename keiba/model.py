@@ -220,7 +220,8 @@ def strength_index(p: np.ndarray, n_start: np.ndarray, ref: np.ndarray | None = 
     return np.round(100 * np.searchsorted(ref, v, side='right') / len(ref), 1)
 
 
-def save(obj, path: Path):
+def save(obj, path):
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'wb') as f:
         pickle.dump(obj, f)
