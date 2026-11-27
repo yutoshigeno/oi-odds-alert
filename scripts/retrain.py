@@ -28,6 +28,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--promote', action='store_true')
     ap.add_argument('--holdout-days', type=int, default=60)
+    ap.add_argument('--feature-set', default='v2', choices=['v1', 'v2'])
     args = ap.parse_args()
     con = ingest.connect()
     last = con.execute("SELECT MAX(date) FROM entries WHERE venue=? AND finish IS NOT NULL", (config.TARGET_VENUE,)).fetchone()[0]
@@ -38,7 +39,7 @@ def main():
               'calib': [d(c0), d(t0 - timedelta(days=1))], 'tune': [d(t0), d(h0 - timedelta(days=1))],
               'test': [d(h0), last]}
     tag = 'rt_' + datetime.now(config.TZ).strftime('%Y%m%d_%H%M')
-    rep = RX.main(['--rebuild-features', '--splits', json.dumps(splits), '--tag', tag])
+    rep = RX.main(['--rebuild-features', '--feature-set', args.feature_set, '--splits', json.dumps(splits), '--tag', tag])
     new = rep['metrics']['ensemble']['test']
     cur_path = config.MODELS / 'current.pkl'
     decision = {'tag': tag, 'splits': splits, 'new': new, 'at': datetime.now(config.TZ).isoformat()}
