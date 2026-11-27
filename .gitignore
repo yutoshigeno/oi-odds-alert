@@ -10,3 +10,4 @@ data/
 *.pkl
 reports/grid_*.csv
 reports/*.log
+catboost_info/
