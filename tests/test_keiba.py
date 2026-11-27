@@ -101,7 +101,7 @@ class LeakageTest(unittest.TestCase):
             full = full[full['started']].sort_values(['race_id', 'horse_no']).reset_index(drop=True)
             cut = cut.sort_values(['race_id', 'horse_no']).reset_index(drop=True)
             self.assertEqual(len(full), len(cut))
-            for c in F.FEATURES:
+            for c in F.FEATURES_V2:
                 a, b = full[c].astype(float).to_numpy(), cut[c].astype(float).to_numpy()
                 same = np.isclose(a, b, equal_nan=True)
                 self.assertTrue(same.all(), f'{c} differs: {a[~same][:5]} vs {b[~same][:5]}')

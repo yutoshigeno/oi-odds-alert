@@ -175,6 +175,9 @@ def add_horse_history(df: pd.DataFrame) -> pd.DataFrame:
     g = s.groupby('horse_key', sort=False)
     s['finish_pct'] = (s['finish'] - 1) / (s['n_start'] - 1).clip(lower=1)
     s['margin_b'] = np.where(s['finish'] == 1, 0.0, s['margin'])
+    # 過去走の確定人気(その時点の市場評価)。当該レースのオッズではない。
+    s['pop_pct'] = (s['popularity'] - 1) / (s['n_start'] - 1).clip(lower=1)
+    s['pop_minus_fin'] = (s['popularity'] - s['finish']) / s['n_start'].clip(lower=1)
     # 着差は前の馬との差なので累積して勝ち馬からの差に変換
     s = s.sort_values(['race_id', 'finish'])
     s['behind'] = s.groupby('race_id')['margin_b'].cumsum().clip(upper=15)
@@ -186,7 +189,8 @@ def add_horse_history(df: pd.DataFrame) -> pd.DataFrame:
     out['h_prev_dt'] = sh('dt')
     out['h_first_dt'] = g['dt'].transform('min')
     for col, nm in (('finish_pct', 'fpct'), ('behind', 'beh'), ('fig', 'fig'), ('l3f_rel', 'l3f'),
-                    ('pos_first_pct', 'pos1'), ('pos_last_pct', 'pos4')):
+                    ('pos_first_pct', 'pos1'), ('pos_last_pct', 'pos4'),
+                    ('pop_pct', 'pop'), ('pop_minus_fin', 'pmf')):
         prev = sh(col)
         out[f'h_{nm}_last'] = prev
         roll = prev.groupby(s['horse_key']).rolling(3, min_periods=1)
@@ -195,6 +199,10 @@ def add_horse_history(df: pd.DataFrame) -> pd.DataFrame:
     out['h_fig_max5'] = pf.groupby(s['horse_key']).rolling(5, min_periods=1).max().reset_index(level=0, drop=True)
     out['h_fig_avg5'] = pf.groupby(s['horse_key']).rolling(5, min_periods=1).mean().reset_index(level=0, drop=True)
     out['h_fig_last2'] = g['fig'].shift(2)
+    # 距離適性: 今回距離±200m以内だった過去走の指数平均（直近5走中）
+    for lo, hi, nm in ((0, 1300, 'sprint'), (1301, 1700, 'mile'), (1701, 9999, 'long')):
+        band = s['fig'].where(s['distance'].between(lo, hi))
+        out[f'_figband_{nm}'] = band.groupby(s['horse_key']).shift(1).groupby(s['horse_key']).rolling(10, min_periods=1).mean().reset_index(level=0, drop=True)
     out['h_fig_trend'] = out['h_fig_last'] - out['h_fig_avg5']
     out['h_wins'] = g['win'].cumsum() - s['win']
     out['h_top3'] = g['finish'].transform(lambda x: (x <= 3).cumsum().shift(1).fillna(0))
@@ -212,6 +220,9 @@ def add_horse_history(df: pd.DataFrame) -> pd.DataFrame:
     df['h_win_rate'] = (df['h_wins'] + 0.1) / (df['h_n_runs'] + 1)
     df['h_top3_rate'] = (df['h_top3'] + 0.3) / (df['h_n_runs'] + 1)
     df['h_dist_diff'] = df['distance'] - df['h_prev_distance']
+    band = np.select([df['distance'] <= 1300, df['distance'] <= 1700], ['sprint', 'mile'], 'long')
+    df['h_fig_distband'] = np.select([band == 'sprint', band == 'mile'], [df['_figband_sprint'], df['_figband_mile']], df['_figband_long'])
+    df = df.drop(columns=['_figband_sprint', '_figband_mile', '_figband_long'])
     df['h_class_diff'] = df['class_rank'] - df['h_prev_class_rank']
     df['h_prize_ratio'] = np.log1p(df['prize1']) - np.log1p(df['h_prev_prize1'])
     df['h_weight_diff'] = df['weight_carried'] - df['h_prev_weight_carried']
@@ -277,7 +288,7 @@ def add_person_stats(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------- race-relative
-REL_COLS = ['elo_pre', 'h_fig_avg3', 'h_fig_max5', 'h_fig_last', 'h_fpct_avg3', 'h_beh_avg3',
+REL_COLS = ['elo_pre', 'h_fig_distband', 'h_pop_avg3', 'h_fig_avg3', 'h_fig_max5', 'h_fig_last', 'h_fpct_avg3', 'h_beh_avg3',
             'j_win_rate', 't_win_rate', 'rec_top3_rate', 'h_l3f_avg3', 'h_pos1_avg3', 'best_time_per_km']
 
 
@@ -290,7 +301,7 @@ def add_race_relative(df: pd.DataFrame) -> pd.DataFrame:
         grp = df[c].where(s).groupby(df['race_id'])
         mean, std = grp.transform('mean'), grp.transform('std')
         new[f'{c}_z'] = (df[c] - mean) / std.replace(0, np.nan)
-        asc = c in ('h_fpct_avg3', 'h_beh_avg3', 'h_l3f_avg3', 'h_pos1_avg3', 'best_time_per_km')
+        asc = c in ('h_fpct_avg3', 'h_beh_avg3', 'h_l3f_avg3', 'h_pos1_avg3', 'best_time_per_km', 'h_pop_avg3')
         new[f'{c}_rk'] = grp.rank(ascending=asc, method='average') / df['n_start']
     df = pd.concat([df, pd.DataFrame(new, index=df.index)], axis=1)
     df['field_elo_max_other'] = df.groupby('race_id')['elo_pre'].transform('max')
@@ -328,7 +339,13 @@ FEATURES = [
     'j_n', 'j_win_rate', 'j_top3_rate', 't_n', 't_win_rate', 't_top3_rate', 'jh_n', 'jh_win_rate',
     # 展開・フィールド
     'field_n_front', 'field_pos1_mean', 'field_new_info',
-] + [f'{c}_z' for c in REL_COLS] + [f'{c}_rk' for c in REL_COLS]
+]
+PAST_MARKET = ['h_pop_last', 'h_pop_avg3', 'h_pmf_last', 'h_pmf_avg3', 'h_pop_avg3_z', 'h_pop_avg3_rk']
+_REL = [f'{c}_{t}' for c in REL_COLS for t in ('z', 'rk')]
+# v1: 市場情報を一切使わない特徴量
+FEATURES = FEATURES + ['h_fig_distband'] + [c for c in _REL if not c.startswith('h_pop')]
+# v2: v1 + 過去走の人気（過去の市場評価）。当該レースのオッズ・人気は使わない
+FEATURES_V2 = FEATURES + PAST_MARKET
 
 
 def build_feature_table(con, target_venues=config.SOUTH_KANTO, date_from='20140101', only_dates=None) -> pd.DataFrame:

@@ -42,7 +42,7 @@ def build(args):
         t = time.time()
         df = features.build_feature_table(con, target_venues=config.SOUTH_KANTO)
         df = attach_market(con, df)
-        keep = list(dict.fromkeys(features.FEATURES + [
+        keep = list(dict.fromkeys(features.FEATURES_V2 + [
             'race_id', 'date', 'venue', 'race_no', 'horse_no', 'horse_name', 'horse_key', 'jockey', 'trainer',
             'finish', 'win', 'started', 'has_result', 'popularity', 'odds', 'odds_pop', 'payout', 'race_name',
             'class_code', 'post_time', 'field_size']))
@@ -71,6 +71,7 @@ def main(argv=None):
     ap.add_argument('--rebuild-features', action='store_true')
     ap.add_argument('--train-scope', default='south_kanto', choices=['south_kanto', 'oi'])
     ap.add_argument('--models', default='lgb_bin,lgb_rank,xgb_bin,cat_bin,clogit')
+    ap.add_argument('--feature-set', default='v1', choices=['v1', 'v2'], help='v1=市場情報なし, v2=+過去走の人気')
     ap.add_argument('--tag', default=datetime.now(config.TZ).strftime('%Y%m%d_%H%M'))
     ap.add_argument('--splits', help='JSON {name:[from,to]} で期間を上書き（再学習用）')
     args = ap.parse_args(argv)
@@ -88,7 +89,8 @@ def main(argv=None):
     report = {'tag': args.tag, 'train_scope': args.train_scope, 'splits': M.SPLITS,
               'n_rows': {'train': len(tr), 'valid': len(va), 'calib': len(ca)}, 'metrics': {}}
     members = []
-    feats = features.FEATURES
+    feats = features.FEATURES if args.feature_set == 'v1' else features.FEATURES_V2
+    report['feature_set'] = args.feature_set
     for kind in args.models.split(','):
         t = time.time()
         fl = feats
@@ -149,21 +151,24 @@ def main(argv=None):
     for pcol in ('p', 'p_blend'):
         for ev_min in (1.0, 1.1, 1.2, 1.3, 1.5):
             for omin in (1.0, 2.0, 3.0, 5.0):
-                for omax in (10.0, 20.0, 50.0, 1e9):
-                    for shrink in (0.0, 0.3):
-                        if omin >= omax:
-                            continue
-                        r = B.Rule(ev_min=ev_min, odds_min=omin, odds_max=omax, shrink=shrink)
-                        bets = B.select_bets(tune, r, pcol)
-                        s = B.summarize(bets, n_tune_races, n_boot=300)
-                        grid.append({'pcol': pcol, **{k: v for k, v in r.__dict__.items()}, **{k: s.get(k) for k in ('n_bets', 'roi', 'hit_rate', 'roi_ci95', 'roi_ex_top3', 'race_share')}})
+                for omax in (5.0, 10.0, 20.0, 50.0, 1e9):
+                    for shrink in ((0.0, 0.3, 0.6) if pcol == 'p' else (0.0,)):
+                        for p_min in (0.0, 0.15, 0.3):
+                            if omin >= omax:
+                                continue
+                            r = B.Rule(ev_min=ev_min, odds_min=omin, odds_max=omax, shrink=shrink, p_min=p_min)
+                            bets = B.select_bets(tune, r, pcol)
+                            s = B.summarize(bets, n_tune_races, n_boot=300)
+                            grid.append({'pcol': pcol, **{k: v for k, v in r.__dict__.items()}, **{k: s.get(k) for k in ('n_bets', 'roi', 'hit_rate', 'roi_ci95', 'roi_ex_top3', 'race_share')}})
     g = pd.DataFrame(grid)
     g.to_csv(config.REPORTS / f'grid_tune_{args.tag}.csv', index=False)
-    # 選択基準: 購入数100以上の中で、上位3配当を除いた回収率が最大のもの(高配当頼みを避ける)
-    cand = g[g['n_bets'] >= 100].copy()
+    # 選択基準: 購入数80以上の中で、回収率95%信頼区間の下限が最大のもの（運の良い条件を選ばない）
+    g['roi_lo'] = g['roi_ci95'].map(lambda x: x[0] if isinstance(x, list) else np.nan)
+    cand = g[g['n_bets'] >= 80].copy()
     if cand.empty:
         cand = g[g['n_bets'] >= 30].copy()
-    best = cand.sort_values(['roi_ex_top3', 'roi'], ascending=False).iloc[0].to_dict()
+    best = cand.sort_values(['roi_lo', 'roi'], ascending=False).iloc[0].to_dict()
+    report['n_rules_searched'] = int(len(g))
     report['chosen_rule'] = best
     rule = B.Rule(**{k: best[k] for k in B.Rule().__dict__})
     res = {}
