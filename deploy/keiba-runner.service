@@ -1,0 +1,11 @@
+[Unit]
+Description=Oi keiba AI race-day runner (virtual bets only)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=keiba
+WorkingDirectory=/opt/keiba/oi-odds-alert
+EnvironmentFile=/opt/keiba/keiba.env
+ExecStart=/opt/keiba/venv/bin/python -m keiba.runner --model /opt/keiba/oi-odds-alert/data/models/current.pkl
+TimeoutStartSec=12h

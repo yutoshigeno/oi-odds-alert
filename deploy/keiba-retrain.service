@@ -1,0 +1,10 @@
+[Unit]
+Description=Oi keiba AI weekly retrain and champion/challenger comparison
+
+[Service]
+Type=oneshot
+User=keiba
+WorkingDirectory=/opt/keiba/oi-odds-alert
+EnvironmentFile=/opt/keiba/keiba.env
+ExecStart=/opt/keiba/venv/bin/python scripts/retrain.py --promote
+TimeoutStartSec=4h

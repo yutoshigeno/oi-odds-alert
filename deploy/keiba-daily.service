@@ -1,0 +1,9 @@
+[Unit]
+Description=Oi keiba AI daily monthly-file update and settlement
+
+[Service]
+Type=oneshot
+User=keiba
+WorkingDirectory=/opt/keiba/oi-odds-alert
+EnvironmentFile=/opt/keiba/keiba.env
+ExecStart=/opt/keiba/venv/bin/python scripts/daily_update.py

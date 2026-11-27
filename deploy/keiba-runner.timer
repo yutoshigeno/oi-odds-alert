@@ -1,0 +1,9 @@
+[Unit]
+Description=Start race-day runner daily at 09:30 JST (exits immediately on non-Oi days)
+
+[Timer]
+OnCalendar=*-*-* 09:30:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

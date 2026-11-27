@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily data update at 04:40 JST (official monthly files refresh around 02:00)
+
+[Timer]
+OnCalendar=*-*-* 04:40:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

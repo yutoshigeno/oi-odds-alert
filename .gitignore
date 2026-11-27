@@ -3,3 +3,9 @@ __pycache__/
 .env
 *.zip
 !tests/*.zip
+# NAR公式データは規約上「無断転載禁止」。公開リポジトリに含めない。
+data/
+*.db
+*.parquet
+*.pkl
+reports/grid_*.csv
