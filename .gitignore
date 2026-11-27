@@ -9,3 +9,4 @@ data/
 *.parquet
 *.pkl
 reports/grid_*.csv
+reports/*.log
