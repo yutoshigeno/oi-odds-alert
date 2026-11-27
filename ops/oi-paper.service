@@ -1,0 +1,10 @@
+[Unit]
+Description=Oi official race data and paper prediction
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/oi-paper.env
+ExecStart=/usr/bin/docker run --rm --name oi-paper-cycle --mount type=bind,src=/var/lib/oi-paper,dst=/data --env OI_VALIDATED_POLICY --env OI_RESEARCH_POLICY --entrypoint /app/ops/paper-cycle.sh oi-paper:local
+TimeoutStartSec=115

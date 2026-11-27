@@ -1,0 +1,8 @@
+**
+!requirements-ai.txt
+!monitor.py
+!oi_ai/
+!oi_ai/*.py
+!ops/
+!ops/paper-cycle.sh
+!ops/retrain.sh

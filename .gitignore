@@ -3,3 +3,11 @@ __pycache__/
 .env
 *.zip
 !tests/*.zip
+
+# 学習入力、予測と集計の明細、実行時DBをローカルに保持する
+/data/
+*.joblib
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.venv/

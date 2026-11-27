@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect Oi race packets on listed meeting days
+
+[Timer]
+OnCalendar=*-*-* 01..12:*:15 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
