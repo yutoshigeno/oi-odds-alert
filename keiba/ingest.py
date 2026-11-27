@@ -301,10 +301,17 @@ def ingest_zip(con, path: Path, kind: str):
     return n
 
 
-def ingest_all_monthly(con=None):
+def ingest_all_monthly(con=None, force=False):
+    """月次ZIPをDBへ。前回取込以降に更新されていないファイルはスキップ。"""
+    from datetime import datetime, timezone
     con = con or connect()
+    done = dict(con.execute('SELECT source, ingested_at FROM ingest_log').fetchall())
     for kind in ('race', 'odds'):
         for p in sorted((config.RAW_MONTHLY / kind).glob('*.zip')):
+            if not force and str(p) in done:
+                mt = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+                if done[str(p)] >= mt:
+                    continue
             n = ingest_zip(con, p, kind)
             print(kind, p.name, n, flush=True)
     for t, cols in (('entries', 'horse_key'), ('entries', 'date'), ('races', 'date')):
